@@ -3,15 +3,45 @@ using ColdWatch.Api.Middleware;
 using ColdWatch.Infrastructure.DependencyInjection;
 using ColdWatch.Infrastructure.Persistence;
 using Microsoft.OpenApi.Models;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
-
-// Allow git-ignored local overrides (e.g., personal PostgreSQL password without Docker).
+// Load local configuration before reading JWT settings.
 builder.Configuration.AddJsonFile(
     $"appsettings.{builder.Environment.EnvironmentName}.Local.json",
     optional: true,
     reloadOnChange: true);
+var jwtSettings = builder.Configuration.GetSection("Jwt");
 
+var secretKey = jwtSettings["SecretKey"]
+    ?? throw new InvalidOperationException("JWT SecretKey is missing.");
+
+var key = Encoding.UTF8.GetBytes(secretKey);
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtSettings["Issuer"],
+
+            ValidateAudience = true,
+            ValidAudience = jwtSettings["Audience"],
+
+            ValidateLifetime = true,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(key),
+
+            ClockSkew = TimeSpan.Zero
+        };
+    });
+
+builder.Services.AddAuthorization();
 builder.Services
     .AddCoreInfrastructure(builder.Configuration)
     .AddMasterDataAndStock()
